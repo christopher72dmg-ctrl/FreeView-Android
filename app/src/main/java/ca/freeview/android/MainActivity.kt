@@ -78,6 +78,8 @@ private fun FreeViewApp() {
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("Search free videos to watch") }
     var playing by remember { mutableStateOf(false) }
+    var liveMode by remember { mutableStateOf(false) }
+    var liveCatalog by remember { mutableStateOf(emptyList<VideoItem>()) }
     val player = remember { ExoPlayer.Builder(context).build() }
 
     DisposableEffect(Unit) { onDispose { player.release() } }
@@ -99,11 +101,20 @@ private fun FreeViewApp() {
     fun search(term: String) {
         if (term.isBlank()) return
         query = term
-        loading = true
-        message = "Looking for playable videos…"
         selected = null
         playing = false
         player.stop()
+        if (liveMode) {
+            val q = term.lowercase().trim()
+            results = liveCatalog.filter {
+                it.title.contains(q, ignoreCase = true) ||
+                    it.description.contains(q, ignoreCase = true)
+            }
+            message = if (results.isEmpty()) "No matching live channels. Try another search." else "${results.size} live channels found"
+            return
+        }
+        loading = true
+        message = "Looking for playable videos…"
         (context as? ComponentActivity)?.lifecycleScope?.launch {
             try {
                 val found = withContext(Dispatchers.IO) { FederatedSearch.search(term) }
@@ -112,6 +123,34 @@ private fun FreeViewApp() {
             } catch (e: Exception) {
                 results = emptyList()
                 message = "Search unavailable. Check your internet connection and try again."
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    fun loadLiveTv() {
+        liveMode = true
+        query = ""
+        selected = null
+        playing = false
+        player.stop()
+        if (liveCatalog.isNotEmpty()) {
+            results = liveCatalog
+            message = "${liveCatalog.size} free live channels loaded"
+            return
+        }
+        loading = true
+        message = "Finding free live channels…"
+        (context as? ComponentActivity)?.lifecycleScope?.launch {
+            try {
+                val found = withContext(Dispatchers.IO) { FederatedSearch.liveTv() }
+                liveCatalog = found
+                results = found
+                message = if (found.isEmpty()) "No live channels loaded. Try again later." else "${found.size} free live channels loaded"
+            } catch (e: Exception) {
+                results = emptyList()
+                message = "Live TV sources are temporarily unavailable."
             } finally {
                 loading = false
             }
@@ -139,7 +178,7 @@ private fun FreeViewApp() {
                     onValueChange = { query = it },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    placeholder = { Text("Search movies, nature, science…") },
+                    placeholder = { Text(if (liveMode) "Search live channels…" else "Search movies, nature, science…") },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { search(query) }),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -152,17 +191,52 @@ private fun FreeViewApp() {
             }
             Spacer(Modifier.height(9.dp))
             Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf("Documentaries", "Nature", "Science", "History", "Space").forEach { category ->
-                    SuggestionChip(
-                        onClick = { search(category) },
-                        label = { Text(category, fontSize = 11.sp) },
-                        colors = SuggestionChipDefaults.suggestionChipColors(
-                            labelColor = Accent, containerColor = Panel
+                if (!liveMode) {
+                    Button(
+                        onClick = {
+                            liveMode = false
+                            results = emptyList()
+                            message = "Search free videos to watch"
+                            query = ""
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("FREE VIDEOS") }
+                    OutlinedButton(onClick = { loadLiveTv() }, modifier = Modifier.weight(1f)) {
+                        Text("LIVE TV")
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = {
+                            liveMode = false
+                            results = emptyList()
+                            message = "Search free videos to watch"
+                            query = ""
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("FREE VIDEOS") }
+                    Button(onClick = { loadLiveTv() }, modifier = Modifier.weight(1f)) {
+                        Text("LIVE TV")
+                    }
+                }
+            }
+            if (!liveMode) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    listOf("Documentaries", "Nature", "Science", "History", "Space").forEach { category ->
+                        SuggestionChip(
+                            onClick = { search(category) },
+                            label = { Text(category, fontSize = 11.sp) },
+                            colors = SuggestionChipDefaults.suggestionChipColors(
+                                labelColor = Accent, containerColor = Panel
+                            )
                         )
-                    )
+                    }
                 }
             }
             }
@@ -248,6 +322,72 @@ private fun VideoRow(item: VideoItem, onPlay: () -> Unit) {
 }
 
 private object FederatedSearch {
+    private val livePlaylists = listOf(
+        "https://nexonic-technologies.github.io/nexonic-iptv/playlists/countries/ca.m3u",
+        "https://nexonic-technologies.github.io/nexonic-iptv/playlists/languages/en.m3u",
+        "https://nexonic-technologies.github.io/nexonic-iptv/playlists/categories/news.m3u",
+        "https://nexonic-technologies.github.io/nexonic-iptv/playlists/categories/documentary.m3u",
+        "https://nexonic-technologies.github.io/nexonic-iptv/playlists/categories/science.m3u",
+        "https://nexonic-technologies.github.io/nexonic-iptv/playlists/categories/music.m3u",
+        "https://nexonic-technologies.github.io/nexonic-iptv/playlists/categories/entertainment.m3u"
+    )
+
+    suspend fun liveTv(): List<VideoItem> = coroutineScope {
+        livePlaylists.map { address ->
+            async(Dispatchers.IO) {
+                runCatching { parseM3u(get(address)) }.getOrDefault(emptyList())
+            }
+        }.awaitAll().flatten()
+            .distinctBy { it.streamUrl.substringBefore("?") }
+            .sortedBy { it.title.lowercase() }
+            .take(1200)
+    }
+
+    private fun parseM3u(playlist: String): List<VideoItem> {
+        val output = mutableListOf<VideoItem>()
+        var title = ""
+        var logo = ""
+        var group = ""
+        for (raw in playlist.lineSequence()) {
+            val line = raw.trim()
+            if (line.startsWith("#EXTINF", ignoreCase = true)) {
+                val comma = line.indexOf(',')
+                val metadata = if (comma >= 0) line.substring(0, comma) else line
+                title = if (comma >= 0) line.substring(comma + 1).trim() else "Live channel"
+                val attributes = Regex("([A-Za-z0-9_-]+)=\\\"([^\\\"]*)\\\"")
+                    .findAll(metadata)
+                    .associate { it.groupValues[1].lowercase() to it.groupValues[2] }
+                logo = attributes["tvg-logo"].orEmpty()
+                group = attributes["group-title"].orEmpty()
+            } else if (line.isNotBlank() && !line.startsWith("#")) {
+                val stream = line
+                val lower = stream.lowercase()
+                val isYoutube = lower.contains("youtube.com") || lower.contains("youtu.be") ||
+                    lower.contains("youtube-nocookie.com")
+                if (stream.startsWith("https://", ignoreCase = true) && !isYoutube) {
+                    val host = runCatching { URL(stream).host }.getOrDefault("")
+                    val details = listOf(group, host).filter { it.isNotBlank() }.joinToString(" · ")
+                    output.add(
+                        VideoItem(
+                            "live:${stream.hashCode()}",
+                            title.ifBlank { "Live channel" },
+                            details,
+                            "",
+                            logo.takeIf { it.startsWith("https://", ignoreCase = true) }.orEmpty(),
+                            stream,
+                            if (host.isNotBlank()) "https://$host" else stream,
+                            "LIVE TV"
+                        )
+                    )
+                }
+                title = ""
+                logo = ""
+                group = ""
+            }
+        }
+        return output
+    }
+
     suspend fun search(term: String): List<VideoItem> = coroutineScope {
         val jobs = listOf(
             async(Dispatchers.IO) { runCatching { archive(term) }.getOrDefault(emptyList()) },
