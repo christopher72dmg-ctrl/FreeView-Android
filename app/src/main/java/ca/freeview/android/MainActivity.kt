@@ -86,6 +86,7 @@ private fun FreeViewApp() {
     var playbackError by remember { mutableStateOf("") }
     var fullScreen by remember { mutableStateOf(false) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scope = rememberCoroutineScope()
     val player = remember { ExoPlayer.Builder(context).build() }
 
     DisposableEffect(player) {
@@ -125,7 +126,7 @@ private fun FreeViewApp() {
                     it.description.contains(q, ignoreCase = true)
             }
             message = if (results.isEmpty()) "No matching live channels. Try another search." else "${results.size} live channels found"
-            listState.scrollToItem(0)
+            scope.launch { listState.scrollToItem(0) }
             return
         }
         loading = true
