@@ -274,7 +274,7 @@ private object FederatedSearch {
 
     private fun archive(term: String): List<VideoItem> {
         val encoded = URLEncoder.encode(term, "UTF-8")
-        val api = "https://archive.org/advancedsearch.php?q=mediatype%3Amovies%20AND%20(\${encoded})&fl[]=identifier&fl[]=title&fl[]=description&fl[]=year&sort[]=downloads%20desc&rows=18&page=1&output=json"
+        val api = "https://archive.org/advancedsearch.php?q=mediatype%3Amovies%20AND%20(${encoded})&fl[]=identifier&fl[]=title&fl[]=description&fl[]=year&sort[]=downloads%20desc&rows=18&page=1&output=json"
         val docs = JSONObject(get(api)).getJSONObject("response").getJSONArray("docs")
         val output = mutableListOf<VideoItem>()
         for (i in 0 until docs.length()) {
@@ -300,7 +300,7 @@ private object FederatedSearch {
                 }
                 if (chosen.isBlank()) continue
                 val desc = description(doc.opt("description"))
-                val stream = "https://archive.org/download/$id/\${URLEncoder.encode(chosen, "UTF-8").replace("+", "%20")}"
+                val stream = "https://archive.org/download/$id/${URLEncoder.encode(chosen, "UTF-8").replace("+", "%20")}"
                 output.add(VideoItem(id, doc.optString("title", id).ifBlank { id }, desc,
                     doc.optString("year"), "https://archive.org/services/img/$id",
                     stream, "https://archive.org/details/$id", "Internet Archive"))
@@ -312,7 +312,7 @@ private object FederatedSearch {
 
     private fun nasa(term: String): List<VideoItem> {
         val encoded = URLEncoder.encode(term, "UTF-8")
-        val root = JSONObject(get("https://images-api.nasa.gov/search?q=\${encoded}&media_type=video&page_size=12"))
+        val root = JSONObject(get("https://images-api.nasa.gov/search?q=${encoded}&media_type=video&page_size=12"))
         val items = root.optJSONObject("collection")?.optJSONArray("items") ?: return emptyList()
         val output = mutableListOf<VideoItem>()
         for (i in 0 until items.length()) {
@@ -321,7 +321,7 @@ private object FederatedSearch {
             val id = data.optString("nasa_id")
             if (id.isBlank()) continue
             try {
-                val assets = JSONObject(get("https://images-api.nasa.gov/asset/\${URLEncoder.encode(id, "UTF-8")}"))
+                val assets = JSONObject(get("https://images-api.nasa.gov/asset/${URLEncoder.encode(id, "UTF-8")}"))
                     .optJSONObject("collection")?.optJSONArray("items") ?: continue
                 var stream = ""
                 for (j in 0 until assets.length()) {
@@ -343,7 +343,7 @@ private object FederatedSearch {
 
     private fun wikimedia(term: String): List<VideoItem> {
         val encoded = URLEncoder.encode("filetype:video $term", "UTF-8")
-        val api = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=\${encoded}&gsrnamespace=6&gsrlimit=16&prop=imageinfo&iiprop=url%7Cmime&iiurlwidth=320&format=json"
+        val api = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encoded}&gsrnamespace=6&gsrlimit=16&prop=imageinfo&iiprop=url%7Cmime&iiurlwidth=320&format=json"
         val pages = JSONObject(get(api)).optJSONObject("query")?.optJSONObject("pages") ?: return emptyList()
         val output = mutableListOf<VideoItem>()
         val keys = pages.keys()
@@ -356,9 +356,9 @@ private object FederatedSearch {
             if (stream.isBlank() || !(stream.endsWith(".webm", true) || stream.endsWith(".ogv", true))) continue
             val title = page.optString("title").removePrefix("File:")
             val thumb = info.optString("thumburl")
-            output.add(VideoItem("commons:\${page.optString("pageid")}", title,
+            output.add(VideoItem("commons:${page.optString("pageid")}", title,
                 "Wikimedia Commons video", "", thumb, stream,
-                "https://commons.wikimedia.org/wiki/\${URLEncoder.encode(page.optString("title"), "UTF-8")}",
+                "https://commons.wikimedia.org/wiki/${URLEncoder.encode(page.optString("title"), "UTF-8")}",
                 "Wikimedia Commons"))
             if (output.size >= 8) break
         }
@@ -367,7 +367,7 @@ private object FederatedSearch {
 
     private fun peertube(term: String): List<VideoItem> {
         val encoded = URLEncoder.encode(term, "UTF-8")
-        val root = JSONObject(get("https://peertube.cpy.re/api/v1/search/videos?search=\${encoded}&count=12&sort=-views"))
+        val root = JSONObject(get("https://peertube.cpy.re/api/v1/search/videos?search=${encoded}&count=12&sort=-views"))
         val data = root.optJSONArray("data") ?: return emptyList()
         val output = mutableListOf<VideoItem>()
         for (i in 0 until data.length()) {
