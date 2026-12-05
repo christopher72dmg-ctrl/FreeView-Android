@@ -36,6 +36,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -55,7 +58,8 @@ data class VideoItem(
     val year: String,
     val thumbnail: String,
     val streamUrl: String,
-    val pageUrl: String
+    val pageUrl: String,
+    val source: String = "Internet Archive"
 )
 
 class MainActivity : ComponentActivity() {
@@ -102,7 +106,7 @@ private fun FreeViewApp() {
         player.stop()
         (context as? ComponentActivity)?.lifecycleScope?.launch {
             try {
-                val found = withContext(Dispatchers.IO) { ArchiveSearch.search(term) }
+                val found = withContext(Dispatchers.IO) { FederatedSearch.search(term) }
                 results = found
                 message = if (found.isEmpty()) "No playable videos found. Try another search." else "${found.size} playable videos found"
             } catch (e: Exception) {
@@ -234,6 +238,7 @@ private fun VideoRow(item: VideoItem, onPlay: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(item.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 2)
+            Text(item.source.uppercase(), color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             if (item.year.isNotBlank()) Text(item.year, color = Accent, fontSize = 11.sp)
             Text(item.description, color = Muted, fontSize = 11.sp, maxLines = 2)
         }
@@ -242,20 +247,42 @@ private fun VideoRow(item: VideoItem, onPlay: () -> Unit) {
     }
 }
 
-private object ArchiveSearch {
-    fun search(term: String): List<VideoItem> {
+private object FederatedSearch {
+    suspend fun search(term: String): List<VideoItem> = coroutineScope {
+        val jobs = listOf(
+            async(Dispatchers.IO) { runCatching { archive(term) }.getOrDefault(emptyList()) },
+            async(Dispatchers.IO) { runCatching { nasa(term) }.getOrDefault(emptyList()) },
+            async(Dispatchers.IO) { runCatching { wikimedia(term) }.getOrDefault(emptyList()) },
+            async(Dispatchers.IO) { runCatching { peertube(term) }.getOrDefault(emptyList()) }
+        )
+        jobs.awaitAll().flatten()
+            .distinctBy { it.streamUrl.substringBefore("?") }
+            .sortedByDescending { relevance(it, term) }
+            .take(40)
+    }
+
+    private fun relevance(item: VideoItem, term: String): Int {
+        val q = term.lowercase().trim()
+        val title = item.title.lowercase()
+        return when {
+            title == q -> 100
+            title.contains(q) -> 60
+            q.split(Regex("\\s+")).count { it.length > 2 && title.contains(it) } > 0 -> 30
+            else -> 0
+        }
+    }
+
+    private fun archive(term: String): List<VideoItem> {
         val encoded = URLEncoder.encode(term, "UTF-8")
-        val api = "https://archive.org/advancedsearch.php?q=mediatype%3Amovies%20AND%20(${encoded})&fl[]=identifier&fl[]=title&fl[]=description&fl[]=year&sort[]=downloads%20desc&rows=24&page=1&output=json"
-        val root = JSONObject(get(api))
-        val docs = root.getJSONObject("response").getJSONArray("docs")
+        val api = "https://archive.org/advancedsearch.php?q=mediatype%3Amovies%20AND%20(\${encoded})&fl[]=identifier&fl[]=title&fl[]=description&fl[]=year&sort[]=downloads%20desc&rows=18&page=1&output=json"
+        val docs = JSONObject(get(api)).getJSONObject("response").getJSONArray("docs")
         val output = mutableListOf<VideoItem>()
         for (i in 0 until docs.length()) {
             val doc = docs.getJSONObject(i)
             val id = doc.optString("identifier")
             if (id.isBlank()) continue
             try {
-                val meta = JSONObject(get("https://archive.org/metadata/${id}"))
-                val files = meta.optJSONArray("files") ?: continue
+                val files = JSONObject(get("https://archive.org/metadata/$id")).optJSONArray("files") ?: continue
                 var chosen = ""
                 for (j in 0 until files.length()) {
                     val file = files.optJSONObject(j) ?: continue
@@ -272,37 +299,114 @@ private object ArchiveSearch {
                     }
                 }
                 if (chosen.isBlank()) continue
-                val title = doc.optString("title", id).ifBlank { id }
-                val descRaw = doc.opt("description")
-                val desc = when (descRaw) {
-                    is String -> descRaw
-                    is org.json.JSONArray -> if (descRaw.length() > 0) descRaw.optString(0) else ""
-                    else -> ""
-                }.replace(Regex("<[^>]*>"), "").take(180)
-                val year = doc.optString("year")
-                val stream = "https://archive.org/download/${id}/${URLEncoder.encode(chosen, "UTF-8").replace("+", "%20")}"
-                output.add(VideoItem(
-                    id, title, desc, year,
-                    "https://archive.org/services/img/${id}",
-                    stream, "https://archive.org/details/${id}"
-                ))
-                if (output.size >= 16) break
-            } catch (_: Exception) {
-                // Skip an item with incomplete metadata and continue with the rest.
-            }
+                val desc = description(doc.opt("description"))
+                val stream = "https://archive.org/download/$id/\${URLEncoder.encode(chosen, "UTF-8").replace("+", "%20")}"
+                output.add(VideoItem(id, doc.optString("title", id).ifBlank { id }, desc,
+                    doc.optString("year"), "https://archive.org/services/img/$id",
+                    stream, "https://archive.org/details/$id", "Internet Archive"))
+                if (output.size >= 10) break
+            } catch (_: Exception) { }
         }
         return output
     }
 
+    private fun nasa(term: String): List<VideoItem> {
+        val encoded = URLEncoder.encode(term, "UTF-8")
+        val root = JSONObject(get("https://images-api.nasa.gov/search?q=\${encoded}&media_type=video&page_size=12"))
+        val items = root.optJSONObject("collection")?.optJSONArray("items") ?: return emptyList()
+        val output = mutableListOf<VideoItem>()
+        for (i in 0 until items.length()) {
+            val item = items.optJSONObject(i) ?: continue
+            val data = item.optJSONArray("data")?.optJSONObject(0) ?: continue
+            val id = data.optString("nasa_id")
+            if (id.isBlank()) continue
+            try {
+                val assets = JSONObject(get("https://images-api.nasa.gov/asset/\${URLEncoder.encode(id, "UTF-8")}"))
+                    .optJSONObject("collection")?.optJSONArray("items") ?: continue
+                var stream = ""
+                for (j in 0 until assets.length()) {
+                    val href = assets.optJSONObject(j)?.optString("href") ?: continue
+                    if (href.substringBefore("?").lowercase().endsWith(".mp4")) {
+                        stream = href.replaceFirst("http://", "https://")
+                        break
+                    }
+                }
+                if (stream.isBlank()) continue
+                val thumb = item.optJSONArray("links")?.optJSONObject(0)?.optString("href").orEmpty()
+                output.add(VideoItem("nasa:$id", data.optString("title", "NASA video"),
+                    data.optString("description").take(180), data.optString("date_created").take(4),
+                    thumb, stream, "https://images.nasa.gov/details/$id", "NASA"))
+            } catch (_: Exception) { }
+        }
+        return output
+    }
+
+    private fun wikimedia(term: String): List<VideoItem> {
+        val encoded = URLEncoder.encode("filetype:video $term", "UTF-8")
+        val api = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=\${encoded}&gsrnamespace=6&gsrlimit=16&prop=imageinfo&iiprop=url%7Cmime&iiurlwidth=320&format=json"
+        val pages = JSONObject(get(api)).optJSONObject("query")?.optJSONObject("pages") ?: return emptyList()
+        val output = mutableListOf<VideoItem>()
+        val keys = pages.keys()
+        while (keys.hasNext()) {
+            val page = pages.getJSONObject(keys.next())
+            val info = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+            val mime = info.optString("mime").lowercase()
+            if (!mime.startsWith("video/")) continue
+            val stream = info.optString("url")
+            if (stream.isBlank() || !(stream.endsWith(".webm", true) || stream.endsWith(".ogv", true))) continue
+            val title = page.optString("title").removePrefix("File:")
+            val thumb = info.optString("thumburl")
+            output.add(VideoItem("commons:\${page.optString("pageid")}", title,
+                "Wikimedia Commons video", "", thumb, stream,
+                "https://commons.wikimedia.org/wiki/\${URLEncoder.encode(page.optString("title"), "UTF-8")}",
+                "Wikimedia Commons"))
+            if (output.size >= 8) break
+        }
+        return output
+    }
+
+    private fun peertube(term: String): List<VideoItem> {
+        val encoded = URLEncoder.encode(term, "UTF-8")
+        val root = JSONObject(get("https://peertube.cpy.re/api/v1/search/videos?search=\${encoded}&count=12&sort=-views"))
+        val data = root.optJSONArray("data") ?: return emptyList()
+        val output = mutableListOf<VideoItem>()
+        for (i in 0 until data.length()) {
+            val video = data.optJSONObject(i) ?: continue
+            val files = video.optJSONArray("files") ?: continue
+            var stream = ""
+            for (j in 0 until files.length()) {
+                val file = files.optJSONObject(j) ?: continue
+                val candidate = file.optString("fileUrl")
+                if (candidate.startsWith("https://")) { stream = candidate; break }
+            }
+            if (stream.isBlank()) continue
+            val uuid = video.optString("uuid")
+            val base = video.optString("url").takeIf { it.startsWith("https://") }
+                ?: "https://peertube.cpy.re/videos/watch/$uuid"
+            val thumbPath = video.optString("thumbnailPath")
+            val thumb = if (thumbPath.startsWith("http")) thumbPath else "https://peertube.cpy.re$thumbPath"
+            output.add(VideoItem("peertube:$uuid", video.optString("name", "PeerTube video"),
+                video.optString("description").take(180), video.optString("publishedAt").take(4),
+                thumb, stream, base, "PeerTube"))
+        }
+        return output
+    }
+
+    private fun description(value: Any?): String = when (value) {
+        is String -> value
+        is org.json.JSONArray -> if (value.length() > 0) value.optString(0) else ""
+        else -> ""
+    }.replace(Regex("<[^>]*>"), "").take(180)
+
     private fun get(address: String): String {
         val connection = URL(address).openConnection() as HttpURLConnection
-        connection.connectTimeout = 12000
-        connection.readTimeout = 16000
-        connection.setRequestProperty("User-Agent", "FreeViewAndroid/0.1 (free video discovery)")
+        connection.connectTimeout = 9000
+        connection.readTimeout = 12000
+        connection.setRequestProperty("User-Agent", "FreeViewAndroid/0.2 (free video discovery)")
         return try {
+            val code = connection.responseCode
+            if (code !in 200..299) throw IllegalStateException("HTTP $code")
             connection.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            connection.disconnect()
-        }
+        } finally { connection.disconnect() }
     }
 }
