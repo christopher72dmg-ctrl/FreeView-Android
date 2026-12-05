@@ -84,6 +84,8 @@ private fun FreeViewApp() {
     var liveMode by remember { mutableStateOf(false) }
     var liveCatalog by remember { mutableStateOf(emptyList<VideoItem>()) }
     var playbackError by remember { mutableStateOf("") }
+    var fullScreen by remember { mutableStateOf(false) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val player = remember { ExoPlayer.Builder(context).build() }
 
     DisposableEffect(player) {
@@ -99,26 +101,23 @@ private fun FreeViewApp() {
         }
     }
 
-    DisposableEffect(playing) {
+    DisposableEffect(fullScreen) {
         val activity = context as? Activity
         val decor = activity?.window?.decorView
-        decor?.systemUiVisibility = if (playing) (
+        decor?.systemUiVisibility = if (fullScreen) (
             View.SYSTEM_UI_FLAG_FULLSCREEN or
-            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-            View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-        ) else View.SYSTEM_UI_FLAG_VISIBLE
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            ) else View.SYSTEM_UI_FLAG_VISIBLE
         onDispose { decor?.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE }
     }
 
     fun search(term: String) {
         if (term.isBlank()) return
         query = term
-        selected = null
-        playing = false
-        player.stop()
         if (liveMode) {
             val q = term.lowercase().trim()
             results = liveCatalog.filter {
@@ -126,6 +125,7 @@ private fun FreeViewApp() {
                     it.description.contains(q, ignoreCase = true)
             }
             message = if (results.isEmpty()) "No matching live channels. Try another search." else "${results.size} live channels found"
+            listState.scrollToItem(0)
             return
         }
         loading = true
@@ -135,6 +135,7 @@ private fun FreeViewApp() {
                 val found = withContext(Dispatchers.IO) { FederatedSearch.search(term) }
                 results = found
                 message = if (found.isEmpty()) "No playable videos found. Try another search." else "${found.size} playable videos found"
+                listState.scrollToItem(0)
             } catch (e: Exception) {
                 results = emptyList()
                 message = "Search unavailable. Check your internet connection and try again."
@@ -147,9 +148,6 @@ private fun FreeViewApp() {
     fun loadLiveTv() {
         liveMode = true
         query = ""
-        selected = null
-        playing = false
-        player.stop()
         if (liveCatalog.isNotEmpty()) {
             results = liveCatalog
             message = "${liveCatalog.size} free live channels loaded"
@@ -163,6 +161,7 @@ private fun FreeViewApp() {
                 liveCatalog = found
                 results = found
                 message = if (found.isEmpty()) "No live channels loaded. Try again later." else "${found.size} free live channels loaded"
+                listState.scrollToItem(0)
             } catch (e: Exception) {
                 results = emptyList()
                 message = "Live TV sources are temporarily unavailable."
@@ -176,145 +175,154 @@ private fun FreeViewApp() {
         background = Page, surface = Panel, primary = Accent,
         onBackground = Color.White, onSurface = Color.White
     )) {
-        Column(
-            Modifier.fillMaxSize().background(Page).then(if (playing) Modifier else Modifier.padding(horizontal = 18.dp, vertical = 14.dp))
-        ) {
-            if (!playing) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Free", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                Text("View", color = Accent, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.width(12.dp))
-                Text("FIND SOMETHING TO WATCH", color = Muted, fontSize = 11.sp)
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    placeholder = { Text(if (liveMode) "Search live channels…" else "Search movies, nature, science…") },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { search(query) }),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Accent, unfocusedBorderColor = Muted,
-                        focusedTextColor = Color.White, unfocusedTextColor = Color.White
-                    )
+        if (fullScreen && selected != null && playing) {
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                AndroidView(
+                    factory = { ctx -> PlayerView(ctx).apply {
+                        this.player = player
+                        useController = true
+                    } },
+                    modifier = Modifier.fillMaxSize()
                 )
-                Spacer(Modifier.width(8.dp))
-                Button(onClick = { search(query) }, enabled = !loading) { Text("SEARCH") }
+                Button(
+                    onClick = { fullScreen = false },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
+                ) { Text("EXIT FULL SCREEN") }
+                if (playbackError.isNotBlank()) {
+                    Text(playbackError, color = Color.White,
+                        modifier = Modifier.align(Alignment.BottomCenter).background(Panel).padding(14.dp))
+                }
             }
-            Spacer(Modifier.height(9.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+        } else {
+            Column(
+                Modifier.fillMaxSize().background(Page).padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
-                if (!liveMode) {
-                    Button(
-                        onClick = {
-                            liveMode = false
-                            results = emptyList()
-                            message = "Search free videos to watch"
-                            query = ""
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("FREE VIDEOS") }
-                    OutlinedButton(onClick = { loadLiveTv() }, modifier = Modifier.weight(1f)) {
-                        Text("LIVE TV")
-                    }
-                } else {
-                    OutlinedButton(
-                        onClick = {
-                            liveMode = false
-                            results = emptyList()
-                            message = "Search free videos to watch"
-                            query = ""
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("FREE VIDEOS") }
-                    Button(onClick = { loadLiveTv() }, modifier = Modifier.weight(1f)) {
-                        Text("LIVE TV")
-                    }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Free", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                    Text("View", color = Accent, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.width(10.dp))
+                    Text("FIND SOMETHING TO WATCH", color = Muted, fontSize = 10.sp)
                 }
-            }
-            if (!liveMode) {
                 Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    listOf("Documentaries", "Nature", "Science", "History", "Space").forEach { category ->
-                        SuggestionChip(
-                            onClick = { search(category) },
-                            label = { Text(category, fontSize = 11.sp) },
-                            colors = SuggestionChipDefaults.suggestionChipColors(
-                                labelColor = Accent, containerColor = Panel
-                            )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        placeholder = { Text(if (liveMode) "Search live channels…" else "Search movies, nature, science…") },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { search(query) }),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Accent, unfocusedBorderColor = Muted,
+                            focusedTextColor = Color.White, unfocusedTextColor = Color.White
                         )
-                    }
-                }
-            }
-            }
-            Spacer(Modifier.height(8.dp))
-            if (selected != null && playing) {
-                val item = selected!!
-                Box(Modifier.fillMaxSize()) {
-                    AndroidView(
-                        factory = { ctx ->
-                            PlayerView(ctx).apply {
-                                this.player = player
-                                useController = true
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
                     )
-                    if (playbackError.isNotBlank()) {
-                        Text(
-                            playbackError,
-                            color = Color.White,
-                            modifier = Modifier.align(Alignment.BottomCenter)
-                                .fillMaxWidth().background(Panel).padding(14.dp)
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    Spacer(Modifier.width(7.dp))
+                    Button(onClick = { search(query) }, enabled = !loading) { Text("SEARCH") }
+                }
+                Spacer(Modifier.height(7.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!liveMode) {
                         Button(onClick = {
-                            playing = false
-                            player.pause()
-                        }) { Text("BACK TO RESULTS") }
+                            liveMode = false
+                            results = emptyList()
+                            message = "Search free videos to watch"
+                            query = ""
+                            listState.scrollToItem(0)
+                        }, modifier = Modifier.weight(1f)) { Text("FREE VIDEOS") }
+                        OutlinedButton(onClick = { loadLiveTv() }, modifier = Modifier.weight(1f)) { Text("LIVE TV") }
+                    } else {
                         OutlinedButton(onClick = {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.pageUrl)))
-                        }) { Text("SOURCE PAGE") }
+                            liveMode = false
+                            results = emptyList()
+                            message = "Search free videos to watch"
+                            query = ""
+                            listState.scrollToItem(0)
+                        }, modifier = Modifier.weight(1f)) { Text("FREE VIDEOS") }
+                        Button(onClick = { loadLiveTv() }, modifier = Modifier.weight(1f)) { Text("LIVE TV") }
                     }
                 }
-            } else {
-                Text(message, color = Muted, fontSize = 12.sp)
-                if (loading) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent)
-                }
-                Spacer(Modifier.height(6.dp))
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(results, key = { it.identifier }) { item ->
-                        VideoRow(item) {
-                            selected = item
-                            playing = true
-                            player.setMediaItem(MediaItem.fromUri(item.streamUrl))
-                            player.prepare()
-                            player.playWhenReady = true
+                if (!liveMode) {
+                    Spacer(Modifier.height(5.dp))
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        listOf("Documentaries", "Nature", "Science", "History", "Space").forEach { category ->
+                            SuggestionChip(
+                                onClick = { search(category) },
+                                label = { Text(category, fontSize = 11.sp) },
+                                colors = SuggestionChipDefaults.suggestionChipColors(
+                                    labelColor = Accent, containerColor = Panel
+                                )
+                            )
                         }
                     }
                 }
-            }
-            if (!playing) {
-                Text(
-                    "Free-to-access sources • No subscriptions • Content remains hosted by its source",
-                    color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 7.dp)
-                )
+
+                if (selected != null && playing) {
+                    val item = selected!!
+                    Spacer(Modifier.height(7.dp))
+                    Box(Modifier.fillMaxWidth().height(210.dp).background(Color.Black, RoundedCornerShape(8.dp))) {
+                        AndroidView(
+                            factory = { ctx -> PlayerView(ctx).apply {
+                                this.player = player
+                                useController = true
+                            } },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Row(
+                            modifier = Modifier.align(Alignment.TopEnd).padding(5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            OutlinedButton(onClick = { fullScreen = true }) { Text("FULL SCREEN") }
+                            OutlinedButton(onClick = {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.pageUrl)))
+                            }) { Text("SOURCE") }
+                        }
+                        if (playbackError.isNotBlank()) {
+                            Text(playbackError, color = Color.White,
+                                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                                    .background(Panel).padding(8.dp))
+                        }
+                    }
+                    Text("NOW PLAYING: ${item.title}", color = Accent, fontSize = 11.sp,
+                        maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+                }
+
+                Spacer(Modifier.height(6.dp))
+                Text(message, color = Muted, fontSize = 11.sp)
+                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent)
+                Spacer(Modifier.height(5.dp))
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    items(results, key = { it.identifier }) { item ->
+                        VideoRow(item) {
+                            playbackError = ""
+                            selected = item
+                            playing = true
+                            val stream = item.streamUrl.lowercase()
+                            val mediaItem = when {
+                                stream.substringBefore("?").endsWith(".m3u8") ->
+                                    MediaItem.Builder().setUri(item.streamUrl).setMimeType(MimeTypes.APPLICATION_M3U8).build()
+                                stream.substringBefore("?").endsWith(".mpd") ->
+                                    MediaItem.Builder().setUri(item.streamUrl).setMimeType(MimeTypes.APPLICATION_MPD).build()
+                                else -> MediaItem.fromUri(item.streamUrl)
+                            }
+                            runCatching {
+                                player.setMediaItem(mediaItem)
+                                player.prepare()
+                                player.playWhenReady = true
+                            }.onFailure {
+                                playbackError = "This stream could not be opened. Try another channel."
+                            }
+                        }
+                    }
+                }
+                Text("Free-to-access sources • No subscriptions • Content remains hosted by its source",
+                    color = Muted, fontSize = 9.sp, modifier = Modifier.padding(top = 5.dp))
             }
         }
     }
