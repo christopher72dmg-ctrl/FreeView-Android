@@ -152,7 +152,7 @@ private fun FreeViewApp() {
                 AndroidView(
                     factory = { ctx ->
                         PlayerView(ctx).apply {
-                            player = player
+                            this.player = player
                             useController = true
                         }
                     },
