@@ -33,6 +33,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
 import coil.compose.AsyncImage
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Dispatchers
@@ -80,9 +83,21 @@ private fun FreeViewApp() {
     var playing by remember { mutableStateOf(false) }
     var liveMode by remember { mutableStateOf(false) }
     var liveCatalog by remember { mutableStateOf(emptyList<VideoItem>()) }
+    var playbackError by remember { mutableStateOf("") }
     val player = remember { ExoPlayer.Builder(context).build() }
 
-    DisposableEffect(Unit) { onDispose { player.release() } }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                playbackError = "This stream could not be played. Try another channel."
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
 
     DisposableEffect(playing) {
         val activity = context as? Activity
@@ -253,6 +268,14 @@ private fun FreeViewApp() {
                         },
                         modifier = Modifier.fillMaxSize()
                     )
+                    if (playbackError.isNotBlank()) {
+                        Text(
+                            playbackError,
+                            color = Color.White,
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                                .fillMaxWidth().background(Panel).padding(14.dp)
+                        )
+                    }
                     Row(
                         modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
