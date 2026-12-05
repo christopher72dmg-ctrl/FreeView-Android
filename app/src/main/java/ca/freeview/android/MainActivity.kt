@@ -1,6 +1,8 @@
 package ca.freeview.android
 
+import android.app.Activity
 import android.content.Intent
+import android.view.View
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -76,6 +78,20 @@ private fun FreeViewApp() {
 
     DisposableEffect(Unit) { onDispose { player.release() } }
 
+    DisposableEffect(playing) {
+        val activity = context as? Activity
+        val decor = activity?.window?.decorView
+        decor?.systemUiVisibility = if (playing) (
+            View.SYSTEM_UI_FLAG_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        ) else View.SYSTEM_UI_FLAG_VISIBLE
+        onDispose { decor?.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE }
+    }
+
     fun search(term: String) {
         if (term.isBlank()) return
         query = term
@@ -103,8 +119,9 @@ private fun FreeViewApp() {
         onBackground = Color.White, onSurface = Color.White
     )) {
         Column(
-            Modifier.fillMaxSize().background(Page).padding(horizontal = 18.dp, vertical = 14.dp)
+            Modifier.fillMaxSize().background(Page).then(if (playing) Modifier else Modifier.padding(horizontal = 18.dp, vertical = 14.dp))
         ) {
+            if (!playing) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Free", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                 Text("View", color = Accent, fontSize = 30.sp, fontWeight = FontWeight.Bold)
@@ -144,29 +161,32 @@ private fun FreeViewApp() {
                     )
                 }
             }
+            }
             Spacer(Modifier.height(8.dp))
             if (selected != null && playing) {
                 val item = selected!!
-                Text(item.title, color = Accent, fontWeight = FontWeight.Bold, maxLines = 2)
-                Spacer(Modifier.height(6.dp))
-                AndroidView(
-                    factory = { ctx ->
-                        PlayerView(ctx).apply {
-                            this.player = player
-                            useController = true
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().weight(1f)
-                )
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
-                        playing = false
-                        player.pause()
-                    }) { Text("BACK TO RESULTS") }
-                    OutlinedButton(onClick = {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.pageUrl)))
-                    }) { Text("SOURCE PAGE") }
+                Box(Modifier.fillMaxSize()) {
+                    AndroidView(
+                        factory = { ctx ->
+                            PlayerView(ctx).apply {
+                                this.player = player
+                                useController = true
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Row(
+                        modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(onClick = {
+                            playing = false
+                            player.pause()
+                        }) { Text("BACK TO RESULTS") }
+                        OutlinedButton(onClick = {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.pageUrl)))
+                        }) { Text("SOURCE PAGE") }
+                    }
                 }
             } else {
                 Text(message, color = Muted, fontSize = 12.sp)
@@ -189,10 +209,12 @@ private fun FreeViewApp() {
                     }
                 }
             }
-            Text(
-                "Free-to-access sources • No subscriptions • Content remains hosted by its source",
-                color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 7.dp)
-            )
+            if (!playing) {
+                Text(
+                    "Free-to-access sources • No subscriptions • Content remains hosted by its source",
+                    color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 7.dp)
+                )
+            }
         }
     }
 }
