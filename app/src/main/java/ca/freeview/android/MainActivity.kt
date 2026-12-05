@@ -230,7 +230,7 @@ private fun FreeViewApp() {
                             results = emptyList()
                             message = "Search free videos to watch"
                             query = ""
-                            listState.scrollToItem(0)
+                            scope.launch { listState.scrollToItem(0) }
                         }, modifier = Modifier.weight(1f)) { Text("FREE VIDEOS") }
                         OutlinedButton(onClick = { loadLiveTv() }, modifier = Modifier.weight(1f)) { Text("LIVE TV") }
                     } else {
@@ -239,7 +239,7 @@ private fun FreeViewApp() {
                             results = emptyList()
                             message = "Search free videos to watch"
                             query = ""
-                            listState.scrollToItem(0)
+                            scope.launch { listState.scrollToItem(0) }
                         }, modifier = Modifier.weight(1f)) { Text("FREE VIDEOS") }
                         Button(onClick = { loadLiveTv() }, modifier = Modifier.weight(1f)) { Text("LIVE TV") }
                     }
