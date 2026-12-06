@@ -135,6 +135,7 @@ private fun FreeViewApp() {
 
     fun search(term: String) {
         if (term.isBlank()) return
+        if (activeSection == "sites" || activeSection == "favorites") return
         query = term
         if (liveMode) {
             val q = term.lowercase().trim()
@@ -247,7 +248,7 @@ private fun FreeViewApp() {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     val compactPadding = PaddingValues(horizontal = 3.dp, vertical = 7.dp)
                     if (activeSection == "videos") Button(onClick = { activeSection = "videos"; liveMode = false; results = emptyList(); message = "Search free videos to watch"; query = "" }, modifier = Modifier.weight(1f), contentPadding = compactPadding) { Text("VIDEOS", fontSize = 10.sp) }
-                    else OutlinedButton(onClick = { activeSection = "videos"; liveMode = false }, modifier = Modifier.weight(1f), contentPadding = compactPadding) { Text("VIDEOS", fontSize = 10.sp) }
+                    else OutlinedButton(onClick = { activeSection = "videos"; liveMode = false; results = emptyList(); message = "Search free videos to watch"; query = "" }, modifier = Modifier.weight(1f), contentPadding = compactPadding) { Text("VIDEOS", fontSize = 10.sp) }
                     if (activeSection == "live") Button(onClick = { activeSection = "live"; loadLiveTv() }, modifier = Modifier.weight(1f), contentPadding = compactPadding) { Text("LIVE TV", fontSize = 10.sp) }
                     else OutlinedButton(onClick = { activeSection = "live"; loadLiveTv() }, modifier = Modifier.weight(1f), contentPadding = compactPadding) { Text("LIVE TV", fontSize = 10.sp) }
                     if (activeSection == "sites") Button(onClick = { activeSection = "sites"; liveMode = false; query = "" }, modifier = Modifier.weight(1f), contentPadding = compactPadding) { Text("WEBSITES", fontSize = 10.sp) }
