@@ -2,6 +2,7 @@ package ca.freeview.android
 
 import android.app.Activity
 import android.content.Intent
+import android.content.Context
 import android.view.View
 import android.net.Uri
 import android.os.Bundle
@@ -85,6 +86,22 @@ private fun FreeViewApp() {
     var liveCatalog by remember { mutableStateOf(emptyList<VideoItem>()) }
     var playbackError by remember { mutableStateOf("") }
     var fullScreen by remember { mutableStateOf(false) }
+    var activeSection by remember { mutableStateOf("videos") }
+    val preferences = remember { context.getSharedPreferences("freeview_preferences", Context.MODE_PRIVATE) }
+    var favoriteSiteIds by remember { mutableStateOf(preferences.getStringSet("favorite_sites", emptySet())?.toSet() ?: emptySet()) }
+    var favoriteChannelIds by remember { mutableStateOf(preferences.getStringSet("favorite_channels", emptySet())?.toSet() ?: emptySet()) }
+    fun toggleSiteFavorite(id: String) {
+        val updated = favoriteSiteIds.toMutableSet()
+        if (!updated.add(id)) updated.remove(id)
+        favoriteSiteIds = updated
+        preferences.edit().putStringSet("favorite_sites", updated).apply()
+    }
+    fun toggleChannelFavorite(id: String) {
+        val updated = favoriteChannelIds.toMutableSet()
+        if (!updated.add(id)) updated.remove(id)
+        favoriteChannelIds = updated
+        preferences.edit().putStringSet("favorite_channels", updated).apply()
+    }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = rememberCoroutineScope()
     val player = remember { ExoPlayer.Builder(context).build() }
@@ -211,7 +228,11 @@ private fun FreeViewApp() {
                         onValueChange = { query = it },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
-                        placeholder = { Text(if (liveMode) "Search live channels…" else "Search movies, nature, science…") },
+                        placeholder = { Text(when (activeSection) {
+                            "sites" -> "Search streaming websites…"
+                            "favorites" -> "Saved websites and channels"
+                            else -> if (liveMode) "Search live channels…" else "Search movies, nature, science…"
+                        }) },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { search(query) }),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -222,29 +243,19 @@ private fun FreeViewApp() {
                     Spacer(Modifier.width(7.dp))
                     Button(onClick = { search(query) }, enabled = !loading) { Text("SEARCH") }
                 }
-                Spacer(Modifier.height(7.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!liveMode) {
-                        Button(onClick = {
-                            liveMode = false
-                            results = emptyList()
-                            message = "Search free videos to watch"
-                            query = ""
-                            scope.launch { listState.scrollToItem(0) }
-                        }, modifier = Modifier.weight(1f)) { Text("FREE VIDEOS") }
-                        OutlinedButton(onClick = { loadLiveTv() }, modifier = Modifier.weight(1f)) { Text("LIVE TV") }
-                    } else {
-                        OutlinedButton(onClick = {
-                            liveMode = false
-                            results = emptyList()
-                            message = "Search free videos to watch"
-                            query = ""
-                            scope.launch { listState.scrollToItem(0) }
-                        }, modifier = Modifier.weight(1f)) { Text("FREE VIDEOS") }
-                        Button(onClick = { loadLiveTv() }, modifier = Modifier.weight(1f)) { Text("LIVE TV") }
-                    }
+                Spacer(Modifier.height(5.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    val compactPadding = PaddingValues(horizontal = 3.dp, vertical = 7.dp)
+                    if (activeSection == "videos") Button(onClick = { activeSection = "videos"; liveMode = false }, modifier = Modifier.weight(1f), contentPadding = compactPadding) { Text("VIDEOS", fontSize = 10.sp) }
+                    else OutlinedButton(onClick = { activeSection = "videos"; liveMode = false }, modifier = Modifier.weight(1f), contentPadding = compactPadding) { Text("VIDEOS", fontSize = 10.sp) }
+                    if (activeSection == "live") Button(onClick = { activeSection = "live"; loadLiveTv() }, modifier = Modifier.weight(1f), contentPadding = compactPadding) { Text("LIVE TV", fontSize = 10.sp) }
+                    else OutlinedButton(onClick = { activeSection = "live"; loadLiveTv() }, modifier = Modifier.weight(1f), contentPadding = compactPadding) { Text("LIVE TV", fontSize = 10.sp) }
+                    if (activeSection == "sites") Button(onClick = { activeSection = "sites"; liveMode = false; query = "" }, modifier = Modifier.weight(1f), contentPadding = compactPadding) { Text("WEBSITES", fontSize = 10.sp) }
+                    else OutlinedButton(onClick = { activeSection = "sites"; liveMode = false; query = "" }, modifier = Modifier.weight(1f), contentPadding = compactPadding) { Text("WEBSITES", fontSize = 10.sp) }
+                    if (activeSection == "favorites") Button(onClick = { activeSection = "favorites"; liveMode = false }, modifier = Modifier.weight(1f), contentPadding = compactPadding) { Text("SAVED", fontSize = 10.sp) }
+                    else OutlinedButton(onClick = { activeSection = "favorites"; liveMode = false; query = "" }, modifier = Modifier.weight(1f), contentPadding = compactPadding) { Text("SAVED", fontSize = 10.sp) }
                 }
-                if (!liveMode) {
+                if (activeSection == "videos" && !liveMode) {
                     Spacer(Modifier.height(5.dp))
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -260,7 +271,7 @@ private fun FreeViewApp() {
                     }
                 }
 
-                if (selected != null && playing) {
+                if (selected != null && playing && activeSection != "sites" && activeSection != "favorites") {
                     val item = selected!!
                     Spacer(Modifier.height(7.dp))
                     Box(Modifier.fillMaxWidth().height(210.dp).background(Color.Black, RoundedCornerShape(8.dp))) {
@@ -294,30 +305,58 @@ private fun FreeViewApp() {
                 Text(message, color = Muted, fontSize = 11.sp)
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent)
                 Spacer(Modifier.height(5.dp))
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    items(results, key = { it.identifier }) { item ->
-                        VideoRow(item) {
-                            playbackError = ""
-                            selected = item
-                            playing = true
-                            val stream = item.streamUrl.lowercase()
-                            val mediaItem = when {
-                                stream.substringBefore("?").endsWith(".m3u8") ->
-                                    MediaItem.Builder().setUri(item.streamUrl).setMimeType(MimeTypes.APPLICATION_M3U8).build()
-                                stream.substringBefore("?").endsWith(".mpd") ->
-                                    MediaItem.Builder().setUri(item.streamUrl).setMimeType(MimeTypes.APPLICATION_MPD).build()
-                                else -> MediaItem.fromUri(item.streamUrl)
+                if (activeSection == "sites") {
+                    StreamingDirectory(favoriteSiteIds, query, { toggleSiteFavorite(it) }, { address ->
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address))) }
+                    }, modifier = Modifier.weight(1f))
+                } else if (activeSection == "favorites") {
+                    Column(Modifier.weight(1f)) {
+                        StreamingDirectory(favoriteSiteIds, "", { toggleSiteFavorite(it) }, { address ->
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address))) }
+                        }, onlyFavorites = true, modifier = Modifier.weight(1f))
+                        Text("SAVED LIVE CHANNELS", color = Accent, fontSize = 11.sp)
+                        val savedChannels = liveCatalog.filter { it.identifier in favoriteChannelIds }
+                        if (savedChannels.isEmpty()) {
+                            Text("Load Live TV once to refresh saved channel details.", color = Muted, fontSize = 10.sp)
+                        } else {
+                            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(savedChannels, key = { it.identifier }) { item ->
+                                    VideoRow(item, true, { toggleChannelFavorite(item.identifier) }) {
+                                        playbackError = ""
+                                        selected = item
+                                        playing = true
+                                        val stream = item.streamUrl.lowercase()
+                                        val mediaItem = if (stream.substringBefore("?").endsWith(".m3u8"))
+                                            MediaItem.Builder().setUri(item.streamUrl).setMimeType(MimeTypes.APPLICATION_M3U8).build()
+                                        else if (stream.substringBefore("?").endsWith(".mpd"))
+                                            MediaItem.Builder().setUri(item.streamUrl).setMimeType(MimeTypes.APPLICATION_MPD).build()
+                                        else MediaItem.fromUri(item.streamUrl)
+                                        player.setMediaItem(mediaItem); player.prepare(); player.playWhenReady = true
+                                    }
+                                }
                             }
-                            runCatching {
-                                player.setMediaItem(mediaItem)
-                                player.prepare()
-                                player.playWhenReady = true
-                            }.onFailure {
-                                playbackError = "This stream could not be opened. Try another channel."
+                        }
+                    }
+                } else {
+                    LazyColumn(state = listState, modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        items(results, key = { it.identifier }) { item ->
+                            VideoRow(item, liveMode && item.identifier in favoriteChannelIds,
+                                { toggleChannelFavorite(item.identifier) }) {
+                                playbackError = ""
+                                selected = item
+                                playing = true
+                                val stream = item.streamUrl.lowercase()
+                                val mediaItem = when {
+                                    stream.substringBefore("?").endsWith(".m3u8") ->
+                                        MediaItem.Builder().setUri(item.streamUrl).setMimeType(MimeTypes.APPLICATION_M3U8).build()
+                                    stream.substringBefore("?").endsWith(".mpd") ->
+                                        MediaItem.Builder().setUri(item.streamUrl).setMimeType(MimeTypes.APPLICATION_MPD).build()
+                                    else -> MediaItem.fromUri(item.streamUrl)
+                                }
+                                runCatching {
+                                    player.setMediaItem(mediaItem); player.prepare(); player.playWhenReady = true
+                                }.onFailure { playbackError = "This stream could not be opened. Try another channel." }
                             }
                         }
                     }
@@ -330,7 +369,7 @@ private fun FreeViewApp() {
 }
 
 @Composable
-private fun VideoRow(item: VideoItem, onPlay: () -> Unit) {
+private fun VideoRow(item: VideoItem, isFavorite: Boolean = false, onFavorite: () -> Unit = {}, onPlay: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(10.dp))
             .clickable { onPlay() }.padding(9.dp),
@@ -349,7 +388,13 @@ private fun VideoRow(item: VideoItem, onPlay: () -> Unit) {
             Text(item.description, color = Muted, fontSize = 11.sp, maxLines = 2)
         }
         Spacer(Modifier.width(8.dp))
-        Text("▶", color = Accent, fontSize = 22.sp)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (item.source == "LIVE TV") {
+                Text(if (isFavorite) "★" else "☆", color = Accent, fontSize = 21.sp,
+                    modifier = Modifier.clickable { onFavorite() }.padding(3.dp))
+            }
+            Text("▶", color = Accent, fontSize = 22.sp)
+        }
     }
 }
 
