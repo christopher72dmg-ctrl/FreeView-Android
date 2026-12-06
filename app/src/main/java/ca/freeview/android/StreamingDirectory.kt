@@ -50,11 +50,13 @@ internal fun StreamingDirectory(
     query: String,
     onFavorite: (String) -> Unit,
     onOpen: (String) -> Unit,
+    onlyFavorites: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val sites = streamingSites.filter {
-        query.isBlank() || it.name.contains(query, true) ||
-            it.description.contains(query, true) || it.region.contains(query, true)
+        (!onlyFavorites || it.id in favoriteIds) &&
+            (query.isBlank() || it.name.contains(query, true) ||
+                it.description.contains(query, true) || it.region.contains(query, true))
     }
     LazyColumn(
         modifier = modifier,
