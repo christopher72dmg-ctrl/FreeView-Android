@@ -252,8 +252,8 @@ private fun FreeViewApp() {
                     else OutlinedButton(onClick = { activeSection = "live"; loadLiveTv() }, modifier = Modifier.weight(1f), contentPadding = compactPadding) { Text("LIVE TV", fontSize = 10.sp) }
                     if (activeSection == "sites") Button(onClick = { activeSection = "sites"; liveMode = false; query = "" }, modifier = Modifier.weight(1f), contentPadding = compactPadding) { Text("WEBSITES", fontSize = 10.sp) }
                     else OutlinedButton(onClick = { activeSection = "sites"; liveMode = false; query = "" }, modifier = Modifier.weight(1f), contentPadding = compactPadding) { Text("WEBSITES", fontSize = 10.sp) }
-                    if (activeSection == "favorites") Button(onClick = { activeSection = "favorites"; liveMode = false }, modifier = Modifier.weight(1f), contentPadding = compactPadding) { Text("SAVED", fontSize = 10.sp) }
-                    else OutlinedButton(onClick = { activeSection = "favorites"; liveMode = false; query = "" }, modifier = Modifier.weight(1f), contentPadding = compactPadding) { Text("SAVED", fontSize = 10.sp) }
+                    if (activeSection == "favorites") Button(onClick = { activeSection = "favorites"; liveMode = false; if (liveCatalog.isEmpty()) loadLiveTv() }, modifier = Modifier.weight(1f), contentPadding = compactPadding) { Text("SAVED", fontSize = 10.sp) }
+                    else OutlinedButton(onClick = { activeSection = "favorites"; liveMode = false; query = ""; if (liveCatalog.isEmpty()) loadLiveTv() }, modifier = Modifier.weight(1f), contentPadding = compactPadding) { Text("SAVED", fontSize = 10.sp) }
                 }
                 if (activeSection == "videos" && !liveMode) {
                     Spacer(Modifier.height(5.dp))
