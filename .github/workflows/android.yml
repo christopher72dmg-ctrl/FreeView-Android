@@ -2,7 +2,7 @@ name: Build FreeView APK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "fix/player-view-target-handoff" ]
   workflow_dispatch:
 
 jobs:
