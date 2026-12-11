@@ -184,13 +184,8 @@ private fun FreeViewApp() {
             Box(Modifier.fillMaxSize().background(Color.Black)) {
                 AndroidView(
                     factory = { ctx ->
-                        val view = PlayerView(ctx).apply {
-                            useController = true
-                            // TextureView is generally more tolerant of view reparenting
-                            // than SurfaceView on older/low-cost Android TV devices.
-                            setUseTextureView(true)
-                            setKeepContentOnPlayerReset(true)
-                        }
+                        val view = android.view.LayoutInflater.from(ctx)
+                            .inflate(R.layout.player_view_texture, null) as PlayerView
                         val oldView = windowedPlayerView.value
                         if (oldView != null) {
                             PlayerView.switchTargetView(player, oldView, view)
@@ -284,13 +279,8 @@ private fun FreeViewApp() {
                     Box(Modifier.fillMaxWidth().height(210.dp).background(Color.Black, RoundedCornerShape(8.dp))) {
                         AndroidView(
                             factory = { ctx ->
-                                val view = PlayerView(ctx).apply {
-                            useController = true
-                            // TextureView is generally more tolerant of view reparenting
-                            // than SurfaceView on older/low-cost Android TV devices.
-                            setUseTextureView(true)
-                            setKeepContentOnPlayerReset(true)
-                        }
+                                val view = android.view.LayoutInflater.from(ctx)
+                            .inflate(R.layout.player_view_texture, null) as PlayerView
                                 val oldView = fullscreenPlayerView.value
                                 if (oldView != null) {
                                     PlayerView.switchTargetView(player, oldView, view)
