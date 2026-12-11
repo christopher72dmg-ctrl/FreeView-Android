@@ -3,6 +3,8 @@ name: Build FreeView APK
 on:
   push:
     branches: [ "main", "fix/tv-box-single-player-surface" ]
+  pull_request:
+    branches: [ "main" ]
   workflow_dispatch:
 
 jobs:
