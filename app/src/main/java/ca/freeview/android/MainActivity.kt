@@ -176,28 +176,13 @@ private fun FreeViewApp() {
         background = Page, surface = Panel, primary = Accent,
         onBackground = Color.White, onSurface = Color.White
     )) {
-        if (fullScreen && selected != null && playing) {
-            Box(Modifier.fillMaxSize().background(Color.Black)) {
-                AndroidView(
-                    factory = { ctx -> PlayerView(ctx).apply {
-                        this.player = player
-                        useController = true
-                    } },
-                    modifier = Modifier.fillMaxSize()
-                )
-                Button(
-                    onClick = { fullScreen = false },
-                    modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
-                ) { Text("EXIT FULL SCREEN") }
-                if (playbackError.isNotBlank()) {
-                    Text(playbackError, color = Color.White,
-                        modifier = Modifier.align(Alignment.BottomCenter).background(Panel).padding(14.dp))
-                }
-            }
-        } else {
-            Column(
-                Modifier.fillMaxSize().background(Page).padding(horizontal = 14.dp, vertical = 10.dp)
-            ) {
+        // Keep one Compose layout and one AndroidView alive. Fullscreen only changes
+        // the layout size; it never swaps or reparents the video surface.
+        Column(
+            Modifier.fillMaxSize().background(if (fullScreen) Color.Black else Page)
+                .then(if (fullScreen) Modifier else Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+        ) {
+            if (!fullScreen) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Free", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
                     Text("View", color = Accent, fontSize = 27.sp, fontWeight = FontWeight.Bold)
@@ -259,18 +244,32 @@ private fun FreeViewApp() {
                         }
                     }
                 }
+            }
 
-                if (selected != null && playing) {
-                    val item = selected!!
-                    Spacer(Modifier.height(7.dp))
-                    Box(Modifier.fillMaxWidth().height(210.dp).background(Color.Black, RoundedCornerShape(8.dp))) {
-                        AndroidView(
-                            factory = { ctx -> PlayerView(ctx).apply {
-                                this.player = player
-                                useController = true
-                            } },
-                            modifier = Modifier.fillMaxSize()
-                        )
+            if (selected != null && playing) {
+                val item = selected!!
+                if (!fullScreen) Spacer(Modifier.height(7.dp))
+                Box(
+                    Modifier.fillMaxWidth()
+                        .then(if (fullScreen) Modifier.weight(1f) else Modifier.height(210.dp))
+                        .background(Color.Black, if (fullScreen) RoundedCornerShape(0.dp) else RoundedCornerShape(8.dp))
+                ) {
+                    AndroidView(
+                        factory = { ctx -> PlayerView(ctx).apply {
+                            this.player = player
+                            useController = true
+                        } },
+                        update = { view ->
+                            if (view.player !== player) view.player = player
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    if (fullScreen) {
+                        Button(
+                            onClick = { fullScreen = false },
+                            modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
+                        ) { Text("EXIT FULL SCREEN") }
+                    } else {
                         Row(
                             modifier = Modifier.align(Alignment.TopEnd).padding(5.dp),
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -280,16 +279,20 @@ private fun FreeViewApp() {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.pageUrl)))
                             }) { Text("SOURCE") }
                         }
-                        if (playbackError.isNotBlank()) {
-                            Text(playbackError, color = Color.White,
-                                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                                    .background(Panel).padding(8.dp))
-                        }
+                        Text("NOW PLAYING: ${item.title}", color = Accent, fontSize = 11.sp,
+                            maxLines = 1, modifier = Modifier.align(Alignment.BottomStart).padding(5.dp))
                     }
-                    Text("NOW PLAYING: ${item.title}", color = Accent, fontSize = 11.sp,
-                        maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+                    // Only display a real player error; fullscreen transitions no longer
+                    // create a replacement PlayerView or a synthetic error banner.
+                    if (playbackError.isNotBlank()) {
+                        Text(playbackError, color = Color.White,
+                            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                                .background(Panel).padding(8.dp))
+                    }
                 }
+            }
 
+            if (!fullScreen) {
                 Spacer(Modifier.height(6.dp))
                 Text(message, color = Muted, fontSize = 11.sp)
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent)
@@ -304,6 +307,7 @@ private fun FreeViewApp() {
                             playbackError = ""
                             selected = item
                             playing = true
+                            fullScreen = false
                             val stream = item.streamUrl.lowercase()
                             val mediaItem = when {
                                 stream.substringBefore("?").endsWith(".m3u8") ->
