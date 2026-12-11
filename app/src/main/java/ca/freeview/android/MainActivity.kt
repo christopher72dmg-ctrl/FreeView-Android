@@ -88,8 +88,8 @@ private fun FreeViewApp() {
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = rememberCoroutineScope()
     val player = remember { ExoPlayer.Builder(context).build() }
-    // Keep references to the two Compose-hosted views so Media3 can transfer
-    // the active video output using its supported target-switch helper.
+    // Keep references to both player views while Media3 transfers the active
+    // video output using its supported target-switch helper.
     val windowedPlayerView = remember { mutableStateOf<PlayerView?>(null) }
     val fullscreenPlayerView = remember { mutableStateOf<PlayerView?>(null) }
 
