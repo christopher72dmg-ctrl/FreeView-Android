@@ -88,6 +88,8 @@ private fun FreeViewApp() {
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = rememberCoroutineScope()
     val player = remember { ExoPlayer.Builder(context).build() }
+    // Reuse the same PlayerView across compact and fullscreen layouts so its video surface stays attached.
+    val sharedPlayerView = remember { PlayerView(context).apply { this.player = player; useController = true } }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -98,6 +100,7 @@ private fun FreeViewApp() {
         player.addListener(listener)
         onDispose {
             player.removeListener(listener)
+            sharedPlayerView.player = null
             player.release()
         }
     }
@@ -179,10 +182,8 @@ private fun FreeViewApp() {
         if (fullScreen && selected != null && playing) {
             Box(Modifier.fillMaxSize().background(Color.Black)) {
                 AndroidView(
-                    factory = { ctx -> PlayerView(ctx).apply {
-                        this.player = player
-                        useController = true
-                    } },
+                    factory = { sharedPlayerView },
+                    update = { it.player = player },
                     modifier = Modifier.fillMaxSize()
                 )
                 Button(
@@ -265,10 +266,8 @@ private fun FreeViewApp() {
                     Spacer(Modifier.height(7.dp))
                     Box(Modifier.fillMaxWidth().height(210.dp).background(Color.Black, RoundedCornerShape(8.dp))) {
                         AndroidView(
-                            factory = { ctx -> PlayerView(ctx).apply {
-                                this.player = player
-                                useController = true
-                            } },
+                            factory = { sharedPlayerView },
+                            update = { it.player = player },
                             modifier = Modifier.fillMaxSize()
                         )
                         Row(
