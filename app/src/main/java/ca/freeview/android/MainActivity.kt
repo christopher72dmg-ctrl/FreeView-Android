@@ -88,10 +88,6 @@ private fun FreeViewApp() {
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = rememberCoroutineScope()
     val player = remember { ExoPlayer.Builder(context).build() }
-    // Keep references to both player views while Media3 transfers the active
-    // video output using its supported target-switch helper.
-    val windowedPlayerView = remember { mutableStateOf<PlayerView?>(null) }
-    val fullscreenPlayerView = remember { mutableStateOf<PlayerView?>(null) }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -183,19 +179,10 @@ private fun FreeViewApp() {
         if (fullScreen && selected != null && playing) {
             Box(Modifier.fillMaxSize().background(Color.Black)) {
                 AndroidView(
-                    factory = { ctx ->
-                        val view = android.view.LayoutInflater.from(ctx)
-                            .inflate(R.layout.player_view_texture, null) as PlayerView
-                        val oldView = windowedPlayerView.value
-                        if (oldView != null) {
-                            PlayerView.switchTargetView(player, oldView, view)
-                        } else {
-                            view.player = player
-                        }
-                        windowedPlayerView.value = null
-                        fullscreenPlayerView.value = view
-                        view
-                    },
+                    factory = { ctx -> PlayerView(ctx).apply {
+                        this.player = player
+                        useController = true
+                    } },
                     modifier = Modifier.fillMaxSize()
                 )
                 Button(
@@ -278,19 +265,10 @@ private fun FreeViewApp() {
                     Spacer(Modifier.height(7.dp))
                     Box(Modifier.fillMaxWidth().height(210.dp).background(Color.Black, RoundedCornerShape(8.dp))) {
                         AndroidView(
-                            factory = { ctx ->
-                                val view = android.view.LayoutInflater.from(ctx)
-                            .inflate(R.layout.player_view_texture, null) as PlayerView
-                                val oldView = fullscreenPlayerView.value
-                                if (oldView != null) {
-                                    PlayerView.switchTargetView(player, oldView, view)
-                                } else {
-                                    view.player = player
-                                }
-                                fullscreenPlayerView.value = null
-                                windowedPlayerView.value = view
-                                view
-                            },
+                            factory = { ctx -> PlayerView(ctx).apply {
+                                this.player = player
+                                useController = true
+                            } },
                             modifier = Modifier.fillMaxSize()
                         )
                         Row(
